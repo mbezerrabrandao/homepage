@@ -75,6 +75,19 @@ if (document.querySelector("#archive")) {
   openLinkedEntry();
 }
 
+for (const carousel of document.querySelectorAll("[data-photo-carousel]")) {
+  const photos = [...carousel.querySelectorAll(".record-photo-item")];
+  const position = carousel.querySelector(".photo-carousel-position");
+  let index = 0;
+  for (const button of carousel.querySelectorAll("[data-photo-step]")) {
+    button.addEventListener("click", () => {
+      index = (index + Number(button.dataset.photoStep) + photos.length) % photos.length;
+      photos.forEach((photo, photoIndex) => { photo.hidden = photoIndex !== index; });
+      position.textContent = (index + 1) + " / " + photos.length;
+    });
+  }
+}
+
 const figureDialog = document.querySelector("#figure-dialog");
 const figureTitle = document.querySelector("#figure-title");
 const figureImage = document.querySelector("#figure-image");

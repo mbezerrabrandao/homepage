@@ -4,7 +4,7 @@ if (oldResearchAnchors.includes(hash)) window.location.replace("research.html" +
 if (hash === "#contact") window.location.replace("contact.html");
 
 const cover = document.querySelector("#cover");
-const { slides, diagrams, ...copy } = JSON.parse(cover.dataset.cover);
+const { slides, diagrams, plotLabels, ...copy } = JSON.parse(cover.dataset.cover);
 const media = cover.querySelector(".cover-media");
 const subtitle = cover.querySelector("#cover-subtitle");
 const lead = cover.querySelector("#cover-lead");
@@ -16,7 +16,12 @@ const plotTitle = cover.querySelector("#plot-title");
 const plotCaption = cover.querySelector("#plot-caption");
 const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
 const nextPreview = new Image();
-const colors = ["#adebd1", "#9bd0f2", "#ffd199"];
+const colors = ["#adebd1", "#92caff", "#ffd199"];
+const plotInk = "#d9ece8";
+const axisColor = "#98b7b8";
+const gridColor = "#c4e4de30";
+const plotWidth = 640;
+const plotHeight = 320;
 const slideDelay = 4200;
 let slideIndex = 0;
 let timer;
@@ -63,90 +68,226 @@ function typeSlideCopy(topic, summary) {
   typingFrame = window.requestAnimationFrame(tick);
 }
 
-function line(points, color, width = 2) {
+function line(points, color, width = 2, dash = []) {
+  context.save();
   context.beginPath();
-  for (const [x, y] of points) context.lineTo(x, y);
-  context.lineWidth = width;
+  points.forEach(([x, y], index) => {
+    if (index === 0) context.moveTo(x, y);
+    else context.lineTo(x, y);
+  });
   context.strokeStyle = color;
+  context.lineWidth = width;
+  context.lineCap = "round";
+  context.lineJoin = "round";
+  context.setLineDash(dash);
   context.stroke();
+  context.restore();
 }
 
-function label(text, x, y, color = "#c5dcd9") {
+function label(text, x, y, options = {}) {
+  const { color = plotInk, size = 23, align = "left", weight = 500 } = options;
+  context.save();
   context.fillStyle = color;
-  context.font = "19px system-ui";
+  context.font = weight + " " + size + "px system-ui";
+  context.textAlign = align;
+  context.textBaseline = "middle";
   context.fillText(text, x, y);
+  context.restore();
 }
 
-function signal(start, end, baseline, phase) {
-  const points = [];
-  for (let x = start; x <= end; x += 3) {
-    const v = 14 * Math.sin(x * 0.056 + phase) + 6 * Math.sin(x * 0.17 + phase);
-    const trend = (x - 15) * 0.05;
-    points.push([x, baseline - v - trend]);
+function scale(value, domain, range) {
+  return range[0] + (value - domain[0]) / (domain[1] - domain[0]) * (range[1] - range[0]);
+}
+
+function plotAxes(bounds, config) {
+  const { left, top, right, bottom } = bounds;
+  const { xDomain, yDomain, xTicks, yTicks, xLabel, yLabel } = config;
+  const x = (value) => scale(value, xDomain, [left, right]);
+  const y = (value) => scale(value, yDomain, [bottom, top]);
+
+  for (const tick of xTicks) {
+    line([[x(tick), top], [x(tick), bottom]], gridColor, 1);
+    label(String(tick), x(tick), bottom + 19, { align: "center", size: 22, color: axisColor });
   }
-  return points;
+  for (const tick of yTicks) {
+    line([[left, y(tick)], [right, y(tick)]], gridColor, 1);
+    label(String(tick), left - 11, y(tick), { align: "right", size: 22, color: axisColor });
+  }
+  line([[left, top], [left, bottom], [right, bottom]], axisColor, 1.5);
+  if (xLabel) label(xLabel, (left + right) / 2, bottom + 48, { align: "center", size: 24 });
+  if (yLabel) {
+    context.save();
+    context.translate(left - 58, (top + bottom) / 2);
+    context.rotate(-Math.PI / 2);
+    label(yLabel, 0, 0, { align: "center", size: 23 });
+    context.restore();
+  }
+  return { x, y };
 }
 
-function seriesGrid() {
-  for (let y = 28; y <= 133; y += 35) line([[17, y], [622, y]], "#c4e4de35", 1);
-  line([[17, 133], [17, 26]], "#c4e4de55", 1);
-  label(copy.time, 17, 160);
+function trace(values, axes, color, width = 3, dash = []) {
+  line(values.map(([t, value]) => [axes.x(t), axes.y(value)]), color, width, dash);
+}
+
+// Deterministic synthetic observations, not experimental sensor records.
+function noise(sample, seed) {
+  const value = Math.sin((sample + 1) * 12.9898 + seed * 78.233) * 43758.5453;
+  return 2 * (value - Math.floor(value)) - 1;
+}
+
+function sensorValue(cycle, seed, offset, trend, phase) {
+  return offset + trend * (cycle / 100) ** 1.7 +
+    0.2 * Math.sin(cycle * 0.18 + phase) +
+    0.09 * Math.sin(cycle * 0.7 + phase) +
+    0.11 * noise(cycle, seed);
+}
+
+function lineLegend(x, y, labelText, color, dash = []) {
+  line([[x, y], [x + 32, y]], color, 3, dash);
+  label(labelText, x + 42, y, { size: 22 });
+}
+
+function drawTimeSeries() {
+  const axes = plotAxes({ left: 91, top: 45, right: 611, bottom: 253 }, {
+    xDomain: [0, 100], yDomain: [-1, 2],
+    xTicks: [0, 25, 50, 75, 100], yTicks: [-1, 0, 1, 2],
+    xLabel: plotLabels.cycles, yLabel: plotLabels.sensor,
+  });
+  const machineA = Array.from({ length: 101 }, (_, t) => [t, sensorValue(t, 1, -0.45, 1.5, 0)]);
+  const machineB = Array.from({ length: 101 }, (_, t) => [t, sensorValue(t, 2, 0.65, 0.2, 1.4)]);
+  trace(machineA, axes, colors[0], 3);
+  trace(machineB, axes, colors[1], 3, [8, 5]);
+  lineLegend(91, 19, plotLabels.machineA, colors[0]);
+  lineLegend(348, 19, plotLabels.machineB, colors[1], [8, 5]);
 }
 
 function drawWindows() {
-  seriesGrid();
-  const windows = [[120, 35, 210], [226, 43, 210], [332, 51, 210]];
-  windows.forEach(([x, y, width], index) => {
-    const color = colors[index];
-    context.fillStyle = color + "22";
-    context.strokeStyle = color;
-    context.lineWidth = 2;
-    context.fillRect(x, y, width, 122 - y);
-    context.strokeRect(x, y, width, 122 - y);
-    label("W" + (index + 1), x + 6, y - 6, color);
+  const axes = plotAxes({ left: 91, top: 40, right: 611, bottom: 154 }, {
+    xDomain: [0, 40], yDomain: [-1, 1],
+    xTicks: [0, 10, 20, 30, 40], yTicks: [-1, 0, 1],
+    yLabel: plotLabels.sensor,
   });
-  line(signal(17, 622, 100, 0.8), "#edf8f2", 2.5);
+  label("L = 20  ·  s = 10", 91, 18, { weight: 600 });
+  const samples = Array.from({ length: 40 }, (_, t) => [t,
+    0.44 * Math.sin(t * 0.27) + 0.18 * Math.sin(t * 0.72) + 0.1 * noise(t, 3)]);
+  trace(samples, axes, plotInk, 2.6);
+  for (const [t, value] of samples) {
+    context.beginPath();
+    context.arc(axes.x(t), axes.y(value), 2.6, 0, Math.PI * 2);
+    context.fillStyle = plotInk;
+    context.fill();
+  }
+
+  const windowLength = 20;
+  const stride = 10;
+  for (let index = 0; index < 3; index++) {
+    const begin = index * stride;
+    const left = axes.x(begin);
+    const width = axes.x(begin + windowLength) - left;
+    const top = 194 + index * 35;
+    context.fillStyle = colors[index] + "32";
+    context.strokeStyle = colors[index];
+    context.lineWidth = 2;
+    context.fillRect(left, top, width, 26);
+    context.strokeRect(left, top, width, 26);
+    label("W" + (index + 1), left + width / 2, top + 13, {
+      color: colors[index], size: 22, align: "center", weight: 650,
+    });
+  }
+  label(plotLabels.cycles, 611, 309, { align: "right", size: 22 });
+}
+
+function marker(x, y, color, target, radius = 6) {
+  context.save();
+  context.beginPath();
+  if (target) {
+    context.moveTo(x, y - radius);
+    context.lineTo(x - radius * 0.95, y + radius * 0.8);
+    context.lineTo(x + radius * 0.95, y + radius * 0.8);
+    context.closePath();
+    context.strokeStyle = color;
+    context.lineWidth = 2.4;
+    context.stroke();
+  } else {
+    context.arc(x, y, radius, 0, Math.PI * 2);
+    context.fillStyle = color;
+    context.fill();
+  }
+  context.restore();
 }
 
 function drawDomains() {
-  const dots = [[-20,9],[-9,-15],[0,0],[11,14],[19,-11],[-20,-9],[7,-9],[20,4]];
-  function cluster(x, y, color) {
-    context.fillStyle = color;
-    for (const [dx, dy] of dots) {
-      context.beginPath();
-      context.arc(x + dx, y + dy, 3.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
+  const config = {
+    xDomain: [-2.5, 2.5], yDomain: [-2.5, 2.5],
+    xTicks: [-2, 0, 2], yTicks: [-2, 0, 2],
+  };
+  const before = plotAxes({ left: 70, top: 72, right: 286, bottom: 246 }, { ...config, xLabel: "x₁", yLabel: "x₂" });
+  const after = plotAxes({ left: 390, top: 72, right: 600, bottom: 246 }, { ...config, xLabel: "z₁" });
+  context.save();
+  context.translate(626, 159);
+  context.rotate(-Math.PI / 2);
+  label("z₂", 0, 0, { align: "center", size: 23 });
+  context.restore();
+  label(plotLabels.before, 178, 53, { align: "center", size: 22, weight: 600 });
+  label(plotLabels.after, 495, 53, { align: "center", size: 22, weight: 600 });
+  marker(94, 19, colors[0], false, 6.5);
+  label(plotLabels.source, 110, 19, { size: 23 });
+  marker(355, 19, colors[1], true, 7);
+  label(plotLabels.target, 371, 19, { size: 23 });
 
-  line([[17, 132], [277, 132]], "#c4e4de55", 1);
-  line([[363, 132], [622, 132]], "#c4e4de55", 1);
-  cluster(89, 90, colors[0]);
-  cluster(206, 61, colors[1]);
-  label(copy.source, 38, 156, colors[0]);
-  label(copy.target, 166, 156, colors[1]);
-  line([[299, 84], [338, 84], [329, 76]], "#c5dcd9", 2);
-  line([[338, 84], [329, 92]], "#c5dcd9", 2);
-  cluster(484, 78, colors[0]);
-  cluster(496, 84, colors[1]);
-  label(copy.aligned, 407, 156);
+  const latent = Array.from({ length: 14 }, (_, i) => {
+    const progress = i / 13;
+    return [-1.1 + 2.2 * progress + 0.15 * noise(i, 4),
+      -0.55 + 1.2 * progress + 0.48 * noise(i, 5)];
+  });
+  for (const [i, [z1, z2]] of latent.entries()) {
+    const targetX = z1 + 0.19 * noise(i, 6);
+    const targetY = z2 + 0.18 * noise(i, 7);
+    marker(before.x(z1 - 1.05), before.y(z2 - 0.6), colors[0], false);
+    marker(before.x(targetX + 1.05), before.y(targetY + 0.6), colors[1], true);
+    marker(after.x(z1 - 0.07), after.y(z2 - 0.11), colors[0], false);
+    marker(after.x(targetX + 0.11), after.y(targetY + 0.13), colors[1], true);
+  }
+  line([[305, 152], [341, 152]], plotInk, 2.5);
+  line([[332, 144], [341, 152], [332, 160]], plotInk, 2.5);
 }
 
 function drawRemainingUsefulLife() {
-  const observedEnd = 278;
-  const predictedFailure = 510;
-  const threshold = 116;
-  const observed = [[17, 40], [46, 44], [78, 41], [107, 52], [145, 54], [180, 51],
-    [203, 62], [232, 64], [252, 75], [observedEnd, 77]];
-  seriesGrid();
-  line([[17, threshold], [622, threshold]], colors[2], 1.5);
-  label(copy.threshold, 25, 108, colors[2]);
-  line(observed, colors[0], 3);
-  context.setLineDash([9, 7]);
-  line([[observedEnd, 77], [398, 91], [predictedFailure, threshold]], colors[1], 3);
-  context.setLineDash([]);
-  line([[observedEnd, 128], [observedEnd, 143], [predictedFailure, 143], [predictedFailure, 128]], colors[1], 2);
-  label("RUL", 368, 166, colors[1]);
+  const observedEnd = 60;
+  const predictedFailure = 95;
+  const lastObservation = 0.45;
+  const failureThreshold = 1;
+  const slope = 0.008;
+  const rul = predictedFailure - observedEnd;
+  const curvature = (failureThreshold - lastObservation - slope * rul) / rul ** 2;
+
+  const axes = plotAxes({ left: 91, top: 45, right: 611, bottom: 238 }, {
+    xDomain: [0, 120], yDomain: [0, 1.3],
+    xTicks: [0, 30, 60, 90, 120], yTicks: [0, 0.5, 1],
+    yLabel: plotLabels.degradation,
+  });
+  lineLegend(91, 19, plotLabels.observed, colors[0]);
+  lineLegend(350, 19, plotLabels.forecast, colors[1], [9, 6]);
+  line([[axes.x(0), axes.y(failureThreshold)], [axes.x(120), axes.y(failureThreshold)]], colors[2], 2, [7, 5]);
+  label(plotLabels.threshold, axes.x(2), axes.y(failureThreshold) - 16, { color: colors[2], size: 21 });
+  line([[axes.x(observedEnd), axes.y(0)], [axes.x(observedEnd), axes.y(lastObservation)]], axisColor, 1.5, [5, 5]);
+  line([[axes.x(predictedFailure), axes.y(0)], [axes.x(predictedFailure), axes.y(failureThreshold)]], axisColor, 1.5, [5, 5]);
+
+  const observed = Array.from({ length: observedEnd + 1 }, (_, t) => [t,
+    t === observedEnd ? lastObservation : Math.max(0, 0.05 + 0.4 * (t / observedEnd) ** 1.6 + 0.025 * noise(t, 8))]);
+  const forecast = Array.from({ length: rul + 1 }, (_, i) => [observedEnd + i,
+    lastObservation + slope * i + curvature * i ** 2]);
+  trace(observed, axes, colors[0], 3);
+  trace(forecast, axes, colors[1], 3, [9, 6]);
+  marker(axes.x(predictedFailure), axes.y(failureThreshold), colors[2], false, 5.8);
+
+  const bracketY = 285;
+  line([[axes.x(observedEnd), bracketY - 6], [axes.x(observedEnd), bracketY],
+    [axes.x(predictedFailure), bracketY], [axes.x(predictedFailure), bracketY - 6]], colors[1], 2);
+  label("RUL = " + rul + " " + plotLabels.cycles.toLowerCase(), (axes.x(observedEnd) + axes.x(predictedFailure)) / 2, 307, {
+    align: "center", color: colors[1], size: 22, weight: 650,
+  });
+  label(plotLabels.cycles, 611, 307, { align: "right", size: 22 });
 }
 
 function showDiagram(index) {
@@ -154,23 +295,22 @@ function showDiagram(index) {
   plotTitle.textContent = diagram.title;
   plotCaption.textContent = diagram.description;
   if (!context) return;
+  context.setTransform(1, 0, 0, 1, 0, 0);
   context.clearRect(0, 0, canvas.width, canvas.height);
-  if (diagram.key === "windows") {
-    drawWindows();
-  } else if (diagram.key === "domains") {
-    drawDomains();
-  } else if (diagram.key === "rul") {
-    drawRemainingUsefulLife();
-  } else {
-    seriesGrid();
-    line(signal(17, 622, 77, 0), colors[0], 2.5);
-    line(signal(17, 622, 111, 1.5), colors[1], 2.5);
-  }
+  context.setTransform(canvas.width / plotWidth, 0, 0, canvas.height / plotHeight, 0, 0);
+  if (diagram.key === "windows") drawWindows();
+  else if (diagram.key === "domains") drawDomains();
+  else if (diagram.key === "rul") drawRemainingUsefulLife();
+  else drawTimeSeries();
 }
 
 function updatePlayback() {
   window.clearTimeout(timer);
-  toggle.textContent = playing ? copy.pause : copy.play;
+  const actionLabel = playing ? copy.pause : copy.play;
+  toggle.setAttribute("aria-label", actionLabel);
+  toggle.title = actionLabel;
+  toggle.querySelector(".play-icon").hidden = playing;
+  toggle.querySelector(".pause-icon").hidden = !playing;
   const video = media.querySelector("video");
   if (!playing || document.hidden) {
     video?.pause();
