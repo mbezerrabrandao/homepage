@@ -290,6 +290,37 @@ function drawRemainingUsefulLife() {
   label(plotLabels.cycles, 611, 307, { align: "right", size: 22 });
 }
 
+function drawTransferComparison() {
+  // Relative RMSE change: 100 × (transfer − target-only) / target-only.
+  const transfers = [["A → B", -11], ["B → C", -3], ["C → A", 8]];
+  const x = (value) => scale(value, [-15, 15], [135, 600]);
+  const zero = x(0);
+  const bottom = 240;
+  const warm = "#ffbd8c";
+
+  label(plotLabels.lowerError, x(-7.5), 25, { align: "center", color: colors[0] });
+  label(plotLabels.higherError, x(7.5), 25, { align: "center", color: warm });
+  for (const tick of [-15, -10, -5, 0, 5, 10, 15]) {
+    line([[x(tick), 52], [x(tick), bottom]], tick === 0 ? axisColor : gridColor, tick === 0 ? 2 : 1);
+    label(String(tick), x(tick), bottom + 21, { align: "center", size: 21, color: axisColor });
+  }
+  line([[x(-15), bottom], [x(15), bottom]], axisColor, 1.5);
+
+  transfers.forEach(([pair, change], index) => {
+    const y = 83 + index * 59;
+    const end = x(change);
+    const improvement = change < 0;
+    const color = improvement ? colors[0] : warm;
+    label(pair, 112, y, { align: "right", size: 24 });
+    context.fillStyle = color;
+    context.fillRect(Math.min(zero, end), y - 12, Math.abs(end - zero), 24);
+    label((improvement ? "−" : "+") + Math.abs(change) + "%", end + (improvement ? -8 : 8), y,
+      { align: improvement ? "right" : "left", color, size: 21, weight: 650 });
+  });
+
+  label("ΔRMSE (%)", zero, 296, { align: "center", size: 24 });
+}
+
 function showDiagram(index) {
   const diagram = diagrams[index];
   plotTitle.textContent = diagram.title;
@@ -301,6 +332,7 @@ function showDiagram(index) {
   if (diagram.key === "windows") drawWindows();
   else if (diagram.key === "domains") drawDomains();
   else if (diagram.key === "rul") drawRemainingUsefulLife();
+  else if (diagram.key === "transfer") drawTransferComparison();
   else drawTimeSeries();
 }
 
@@ -329,7 +361,7 @@ function updatePlayback() {
 
 function setSlide(index) {
   slideIndex = (index + slides.length) % slides.length;
-  const { url, position, subtitle: topic, summary, poster, mirror, width, focusX } = slides[slideIndex];
+  const { url, position, subtitle: topic, summary, poster, mirror, width, focusX, portrait, diagram } = slides[slideIndex];
   const video = Boolean(poster);
   const oldVideo = media.querySelector("video");
   oldVideo?.pause();
@@ -358,13 +390,14 @@ function setSlide(index) {
   media.querySelector(".cover-ambient").src = poster || url;
   media.classList.toggle("is-mirrored", mirror);
   media.classList.toggle("has-video", video);
+  media.classList.toggle("has-portrait-video", portrait);
   cover.style.setProperty("--media-x", focusX + "%");
   cover.style.setProperty("--media-y", position + "%");
   cover.style.setProperty("--media-width", width + "%");
   preloadNextSlide();
   typeSlideCopy(topic, summary);
   count.textContent = (slideIndex + 1) + " / " + slides.length;
-  showDiagram(slideIndex % diagrams.length);
+  showDiagram(diagram);
   updatePlayback();
 }
 
